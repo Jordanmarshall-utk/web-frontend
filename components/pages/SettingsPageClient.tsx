@@ -13,7 +13,12 @@ import {
   Tabs,
   TextInput,
 } from "@/components/ui";
-import { clearSessionCache, getSettings, patchSettings } from "@/lib/api-client";
+import {
+  clearSessionCache,
+  getSettings,
+  patchSettings,
+  type ReasoningPlan,
+} from "@/lib/api-client";
 import { LLM_PROVIDERS, type LlmProviderId } from "@/lib/polaris-content";
 import { useAccessToken } from "@/lib/use-access-token";
 
@@ -33,6 +38,8 @@ export function SettingsPageClient() {
   const [jupyterNotebookPath, setJupyterNotebookPath] = useState("Automated Agent");
   const [jupyterUploadEnabled, setJupyterUploadEnabled] = useState(false);
   const [cacheClearing, setCacheClearing] = useState(false);
+  const [reasoningMode, setReasoningMode] = useState<"Legacy" | "Shadow" | "Active">("Shadow");
+  const [lastReasoningPlan, setLastReasoningPlan] = useState<ReasoningPlan | null>(null);
 
   const meta = useMemo(() => LLM_PROVIDERS[provider], [provider]);
   const selectedModel = customModel.trim() || model;
@@ -45,6 +52,8 @@ export function SettingsPageClient() {
         setModel(s.llm_model || LLM_PROVIDERS[p]?.defaultModel || "");
         setEndpoint(s.qwen_base_url || LLM_PROVIDERS.qwen.endpoints[0]?.value || "");
         setApiKeyConfigured(Boolean(s.api_key_configured));
+        setReasoningMode(s.reasoning_mode || "Shadow");
+        setLastReasoningPlan(s.last_reasoning_plan || null);
         const jc = s.jupyter_config;
         if (jc) {
           setJupyterUrl(jc.server_url ?? "");
@@ -100,6 +109,17 @@ export function SettingsPageClient() {
         },
       });
       setStatus("Jupyter settings saved.");
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Save failed");
+    }
+  }
+
+  async function saveReasoningSettings() {
+    setStatus(null);
+    try {
+      const saved = await patchSettings(token, { reasoning_mode: reasoningMode });
+      setLastReasoningPlan(saved.last_reasoning_plan || null);
+      setStatus("Reasoning layer settings saved.");
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "Save failed");
     }
@@ -200,6 +220,43 @@ export function SettingsPageClient() {
                     ) : null}
                   </div>
                 </div>
+              </div>
+            ),
+          },
+          {
+            label: "Reasoning",
+            content: (
+              <div className="space-y-4">
+                <Alert variant="info">
+                  Legacy keeps current POLARIS reasoning. Shadow records CrewAI plans without
+                  changing outputs. Active lets a successful council plan guide Hypothesis reasoning.
+                </Alert>
+                <FormField label="Reasoning layer mode">
+                  <Select
+                    options={[
+                      { value: "Legacy", label: "Legacy" },
+                      { value: "Shadow", label: "Shadow" },
+                      { value: "Active", label: "Active" },
+                    ]}
+                    value={reasoningMode}
+                    onChange={(e) => setReasoningMode(e.target.value as typeof reasoningMode)}
+                  />
+                </FormField>
+                <Button onClick={() => void saveReasoningSettings()}>Save reasoning mode</Button>
+                {lastReasoningPlan ? (
+                  <div className="rounded-lg border border-[var(--st-border)] p-4 text-sm">
+                    <h4 className="font-semibold">Latest Reasoning Council plan</h4>
+                    <p className="mt-2">Primary: {lastReasoningPlan.primary_school}</p>
+                    <p>Support: {lastReasoningPlan.supporting_schools.join(", ") || "None"}</p>
+                    <p>Confidence: {Math.round(lastReasoningPlan.confidence * 100)}%</p>
+                    <p className="mt-2 text-[var(--st-muted)]">{lastReasoningPlan.rationale}</p>
+                    {lastReasoningPlan.error ? (
+                      <Alert variant="warning">Fallback: {lastReasoningPlan.error}</Alert>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="text-sm text-[var(--st-muted)]">No reasoning plan has run yet.</p>
+                )}
               </div>
             ),
           },

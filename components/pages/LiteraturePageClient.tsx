@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  loadVideoDemoState,
+  VIDEO_DEMO_PROMPTS,
+  VIDEO_DEMO_REPLAY_EVENT,
+  type VideoDemoReplayEventDetail,
+} from "@/lib/video-demo";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AgentShell, Alert, Button, TextArea } from "@/components/ui";
@@ -58,17 +65,17 @@ export function LiteraturePageClient() {
 
   // Launch state
   const [launchQuery, setLaunchQuery] = useState(
-    "perovskite solar cell stability T80 retention"
+    "PEA2PbI4 FAPbI3 phase-resolved photoluminescence"
   );
-  const [maxPapers, setMaxPapers] = useState(100);
+  const [maxPapers, setMaxPapers] = useState(25);
   const [extractionProfile, setExtractionProfile] =
-    useState<LiteratureExtractionProfile>("pce_stability_modeling");
+    useState<LiteratureExtractionProfile>("hypothesis_support");
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
 
   // Evidence packet state
   const [evidenceQuery, setEvidenceQuery] = useState(
-    "perovskite humidity stability T80"
+    "PEA2PbI4 FAPbI3 2D quasi-2D 3D emission peaks"
   );
   const [evidencePacket, setEvidencePacket] = useState<LiteratureEvidencePacket | null>(null);
   const [loadingEvidence, setLoadingEvidence] = useState(false);
@@ -77,8 +84,69 @@ export function LiteraturePageClient() {
   // Polling ref
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  useEffect(() => {
+    const timers: number[] = [];
+    const onReplay = (event: Event) => {
+      const detail = (event as CustomEvent<VideoDemoReplayEventDetail>).detail;
+      if (detail.stageLabel !== "Literature" || detail.phase !== "primary") return;
+      const papers: PaperHit[] = [
+        {
+          paper_slug: "zuo-2020-quasi-2d-3d",
+          title: "Crystallisation control of drop-cast quasi-2D/3D perovskite layers for efficient solar cells",
+          doi: "10.1038/s43246-020-0036-z",
+          score: 0.94,
+          summary_excerpt: "Reports phase-resolved PEA-based emission near 522, 574, and 619 nm.",
+        },
+        {
+          paper_slug: "ma-2017-fapbi3-phase-junction",
+          title: "Stable alpha/delta phase junction of formamidinium lead iodide perovskites for enhanced near-infrared emission",
+          doi: "10.1039/C6SC03542F",
+          score: 0.91,
+          summary_excerpt: "Reports enhanced near-infrared emission from stable alpha/delta FAPbI3 phase junctions.",
+        },
+        {
+          paper_slug: "multicolor-layered-energy-transfer",
+          title: "Multicolor heterostructures of two-dimensional layered halide perovskites that show interlayer energy transfer",
+          doi: "10.1021/jacs.8b07843",
+          score: 0.89,
+          summary_excerpt: "Supports energy transfer between layered perovskite domains with different band gaps.",
+        },
+      ];
+      setQuery(VIDEO_DEMO_PROMPTS.Literature ?? "");
+      setLaunchQuery("PEA2PbI4 FAPbI3 phase-resolved photoluminescence");
+      setEvidenceQuery("PEA2PbI4 FAPbI3 2D quasi-2D 3D emission peaks");
+      setMaxPapers(25);
+      setExtractionProfile("hypothesis_support");
+      setSearchResults([]);
+      setSelectedPaper(null);
+      setSearching(true);
+      setSearchError(null);
+      setHealth({ ok: true, active_jobs: [] });
+      timers.push(
+        window.setTimeout(() => {
+          setSearchResults(papers);
+          setSelectedPaper(papers[0]);
+          setSearching(false);
+        }, 1400),
+      );
+    };
+    window.addEventListener(VIDEO_DEMO_REPLAY_EVENT, onReplay);
+    return () => {
+      window.removeEventListener(VIDEO_DEMO_REPLAY_EVENT, onReplay);
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, []);
+
   // Load health + jobs on mount
   useEffect(() => {
+    if (
+      loadVideoDemoState() ||
+      document.documentElement.dataset.polarisVideoTour === "active"
+    ) {
+      setHealth({ ok: true, active_jobs: [] });
+      setJobs([]);
+      return;
+    }
     fetchLiteratureHealth(token)
       .then(setHealth)
       .catch(() => setHealth({ ok: false, active_jobs: [] }));

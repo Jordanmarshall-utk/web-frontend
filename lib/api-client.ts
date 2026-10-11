@@ -89,6 +89,8 @@ export type AppSettings = {
   llm_model?: string | null;
   qwen_base_url?: string | null;
   routing_mode?: string | null;
+  reasoning_mode?: "Legacy" | "Shadow" | "Active" | null;
+  last_reasoning_plan?: ReasoningPlan | null;
   max_hypothesis_rounds?: number | null;
   watcher_directory?: string | null;
   watcher_results_dir?: string | null;
@@ -96,6 +98,29 @@ export type AppSettings = {
   experimental_mode?: boolean | null;
   jupyter_config?: JupyterConfig | null;
   api_key_configured?: boolean;
+};
+
+export type Philosophy =
+  | "socratic"
+  | "cartesian"
+  | "humean"
+  | "kantian"
+  | "aristotelian"
+  | "hegelian"
+  | "platonic";
+
+export type ReasoningPlan = {
+  primary_school: Philosophy;
+  supporting_schools: Philosophy[];
+  assignments: Record<string, string>;
+  rationale: string;
+  confidence: number;
+  reasoning_required: boolean;
+  mode: "Legacy" | "Shadow" | "Active";
+  selection_source: "crewai" | "deterministic_fallback" | "legacy" | "gate";
+  crew_success: boolean;
+  fallback_used: boolean;
+  error?: string | null;
 };
 
 export async function getSettings(token: string | null) {
@@ -184,6 +209,7 @@ export type HypothesisChatResponse = {
   document_id?: string | null;
   document_markdown?: string | null;
   pdf_url?: string | null;
+  reasoning_plan?: ReasoningPlan | null;
 };
 
 export async function getDashboardSummary(token: string | null, experimentId?: number) {
@@ -660,7 +686,7 @@ export async function stopWorkflow(token: string | null) {
 
 export async function runWorkflowDemo(
   token: string | null,
-  options: { auto_fit?: boolean } = {},
+  options: { auto_fit?: boolean; precomputed?: boolean } = {},
 ) {
   return apiFetch<{
     status: string;
@@ -672,7 +698,10 @@ export async function runWorkflowDemo(
   }>("/workflows/demo", {
     token,
     method: "POST",
-    body: { auto_fit: options.auto_fit ?? true },
+    body: {
+      auto_fit: options.auto_fit ?? true,
+      precomputed: options.precomputed ?? false,
+    },
     timeoutMs: AGENT_TIMEOUT_MS,
   });
 }
@@ -916,4 +945,22 @@ export async function cancelLiteratureJob(token: string | null, jobId: string) {
     method: "DELETE",
     token,
   });
+}
+
+export type McpStatus = {
+  enabled: boolean;
+  available: boolean;
+  reason: "disabled" | "authentication_not_configured" | "allowed_hosts_not_configured" | null;
+  endpoint: string;
+  transport: "streamable_http";
+  access_mode: "local" | "authenticated";
+  tools: string[];
+  read_only: boolean;
+  hardware_execution_supported: boolean;
+  simulation_available: boolean;
+  protocol_status: string;
+};
+
+export async function fetchMcpStatus(token: string | null) {
+  return apiFetch<McpStatus>("/mcp/status", { token });
 }

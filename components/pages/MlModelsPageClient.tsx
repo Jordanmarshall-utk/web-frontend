@@ -87,6 +87,88 @@ function CandidatesTable({
   );
 }
 
+function GpPredictionChart({
+  points,
+  compositionLabel,
+}: {
+  points: Array<{ composition: number; prediction: number; uncertainty: number }>;
+  compositionLabel: string;
+}) {
+  if (!points.length) return null;
+  const left = 58;
+  const right = 620;
+  const top = 24;
+  const bottom = 216;
+  const values = points.flatMap((point) => [
+    point.prediction - point.uncertainty,
+    point.prediction + point.uncertainty,
+  ]);
+  const yMin = Math.floor((Math.min(...values, 500) - 20) / 50) * 50;
+  const yMax = Math.ceil((Math.max(...values, 850) + 20) / 50) * 50;
+  const xOf = (composition: number) => left + composition * (right - left);
+  const yOf = (prediction: number) =>
+    bottom - ((prediction - yMin) / Math.max(yMax - yMin, 1)) * (bottom - top);
+  const yTicks = [yMin, yMin + (yMax - yMin) / 2, yMax];
+
+  return (
+    <div className="mb-4 rounded-lg border border-[var(--st-border)] bg-[var(--st-bg)] p-3">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold">Proposed experiments: predicted peak wavelength</p>
+        <p className="text-[10px] uppercase tracking-wide text-[var(--st-muted)]">
+          Discrete candidates | Bars: uncertainty
+        </p>
+      </div>
+      <svg
+        viewBox="0 0 660 260"
+        className="w-full"
+        role="img"
+        aria-label={`GP prediction by ${compositionLabel}`}
+      >
+        <rect x="0" y="0" width="660" height="260" rx="10" fill="var(--st-surface)" />
+        {yTicks.map((tick) => {
+          const y = yOf(tick);
+          return (
+            <g key={tick}>
+              <line x1={left} x2={right} y1={y} y2={y} stroke="var(--st-border)" />
+              <text x={left - 8} y={y + 4} textAnchor="end" fontSize="11" fill="var(--st-muted)">
+                {Math.round(tick)} nm
+              </text>
+            </g>
+          );
+        })}
+        {[0, 0.25, 0.5, 0.75, 1].map((tick) => {
+          const x = xOf(tick);
+          return (
+            <g key={tick}>
+              <line x1={x} x2={x} y1={top} y2={bottom} stroke="var(--st-border)" opacity="0.45" />
+              <text x={x} y={bottom + 18} textAnchor="middle" fontSize="11" fill="var(--st-muted)">
+                {Math.round(tick * 100)}%
+              </text>
+            </g>
+          );
+        })}
+        {points.map((point, index) => {
+          const x = xOf(point.composition);
+          const y = yOf(point.prediction);
+          const yHigh = yOf(point.prediction + point.uncertainty);
+          const yLow = yOf(point.prediction - point.uncertainty);
+          return (
+            <g key={`${point.composition}-${index}`}>
+              <line x1={x} x2={x} y1={yHigh} y2={yLow} stroke="#f59e0b" strokeWidth="2" />
+              <line x1={x - 5} x2={x + 5} y1={yHigh} y2={yHigh} stroke="#f59e0b" strokeWidth="2" />
+              <line x1={x - 5} x2={x + 5} y1={yLow} y2={yLow} stroke="#f59e0b" strokeWidth="2" />
+              <circle cx={x} cy={y} r="5" fill="var(--st-primary)" stroke="var(--st-surface)" strokeWidth="2" />
+            </g>
+          );
+        })}
+        <text x={(left + right) / 2} y="255" textAnchor="middle" fontSize="12" fill="var(--st-muted)">
+          {compositionLabel}
+        </text>
+      </svg>
+    </div>
+  );
+}
+
 export function MlModelsPageClient() {
   const token = useAccessToken();
   const router = useRouter();
@@ -606,6 +688,10 @@ export function MlModelsPageClient() {
             <Metric label="CV R²" value={gpView.cvR2} />
             <Metric label="Kernel" value={gpView.kernel} />
           </MetricRow>
+          <GpPredictionChart
+            points={gpView.plotPoints}
+            compositionLabel={gpView.compositionLabel}
+          />
           <CandidatesTable columns={gpView.candidateColumns} rows={gpView.topCandidates} />
         </Expander>
       ) : null}

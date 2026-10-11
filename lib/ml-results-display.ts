@@ -7,6 +7,12 @@ export type GpResultsView = {
   cvR2: string;
   topCandidates: Array<Record<string, string | number>>;
   candidateColumns: Array<{ key: string; label: string }>;
+  plotPoints: Array<{
+    composition: number;
+    prediction: number;
+    uncertainty: number;
+  }>;
+  compositionLabel: string;
 };
 
 export type DualGpResultsView = {
@@ -119,8 +125,42 @@ export function buildGpResultsView(raw: unknown): GpResultsView | null {
   const kernel = pickString(gp, ["kernel", "kernel_type"]) ?? "—";
   const cvR2 = formatCvR2(gp);
   const { topCandidates, candidateColumns } = rowsToTable(gp.top_candidates);
+  const plotPoints: GpResultsView["plotPoints"] = [];
+  let compositionLabel = "Composition fraction";
+  if (Array.isArray(gp.suggested_compositions)) {
+    for (const suggestion of gp.suggested_compositions) {
+      if (!suggestion || typeof suggestion !== "object") continue;
+      const row = suggestion as Record<string, unknown>;
+      const compositions =
+        row.compositions && typeof row.compositions === "object"
+          ? (row.compositions as Record<string, unknown>)
+          : {};
+      const compositionEntry = Object.entries(compositions).find(
+        ([, value]) => typeof value === "number" && Number.isFinite(value),
+      );
+      const prediction = Number(row.predicted_value);
+      const uncertainty = Number(row.uncertainty);
+      if (!compositionEntry || !Number.isFinite(prediction)) continue;
+      compositionLabel = `${compositionEntry[0]} fraction`;
+      plotPoints.push({
+        composition: Number(compositionEntry[1]),
+        prediction,
+        uncertainty: Number.isFinite(uncertainty) ? uncertainty : 0,
+      });
+    }
+  }
+  plotPoints.sort((a, b) => a.composition - b.composition);
 
-  return { modelType, target, kernel, cvR2, topCandidates, candidateColumns };
+  return {
+    modelType,
+    target,
+    kernel,
+    cvR2,
+    topCandidates,
+    candidateColumns,
+    plotPoints,
+    compositionLabel,
+  };
 }
 
 export function buildDualGpResultsView(raw: unknown): DualGpResultsView | null {

@@ -1,7 +1,19 @@
 const { app, BrowserWindow, session } = require("electron");
 const { spawn } = require("node:child_process");
+const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
+
+if (!app.isPackaged) {
+  const runtimeDir = path.resolve(__dirname, "..", "..", "runtime");
+  const userDataDir = process.env.POLARIS_ELECTRON_USER_DATA_DIR || path.join(runtimeDir, "electron-profile");
+  const cacheDir = process.env.POLARIS_ELECTRON_CACHE_DIR || path.join(runtimeDir, "electron-cache");
+  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.mkdirSync(cacheDir, { recursive: true });
+  app.setPath("userData", userDataDir);
+  app.commandLine.appendSwitch("disk-cache-dir", cacheDir);
+  if (process.env.POLARIS_ELECTRON_DISABLE_GPU !== "0") app.disableHardwareAcceleration();
+}
 
 const DEV_APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://127.0.0.1:3000";
 const useBundledServer = app.isPackaged || process.env.ELECTRON_USE_BUNDLED_SERVER === "1";
@@ -94,6 +106,7 @@ async function createWindow() {
     minWidth: 960,
     minHeight: 640,
     title: "POLARIS",
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -105,7 +118,17 @@ async function createWindow() {
     mainWindow = null;
   });
 
+  const revealWindow = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.center();
+    mainWindow.show();
+    mainWindow.focus();
+  };
+
+  mainWindow.once("ready-to-show", revealWindow);
+  revealWindow();
   await mainWindow.loadURL(appUrl);
+  revealWindow();
 }
 
 async function setDesktopAuthCookie() {

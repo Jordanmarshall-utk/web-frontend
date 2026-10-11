@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
 
 export function AuthNav() {
+  const router = useRouter();
   const [email, setEmail] = useState<string | null>(null);
   const supabase = createClient();
 
@@ -24,7 +26,8 @@ export function AuthNav() {
   async function signOut() {
     if (supabase) {
       await supabase.auth.signOut();
-      window.location.href = "/login";
+      router.replace("/login");
+      router.refresh();
     }
   }
 

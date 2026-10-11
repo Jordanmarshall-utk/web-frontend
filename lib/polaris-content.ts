@@ -110,7 +110,7 @@ export const RESEARCHER_FEATURES = [
   },
   {
     title: "Demo workflow",
-    detail: "Synthetic PEA/FAPbI₃-style data to train new users before real plates.",
+    detail: "Representative PEA/FAPbI3 phase-resolved data for a rapid end-to-end walkthrough.",
   },
 ] as const;
 

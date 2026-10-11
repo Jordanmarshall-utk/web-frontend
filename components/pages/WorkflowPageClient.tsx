@@ -31,6 +31,17 @@ import {
 } from "@/lib/api-client";
 import { WORKFLOW_STEPS } from "@/lib/polaris-content";
 import { useAccessToken } from "@/lib/use-access-token";
+import {
+  VIDEO_DEMO_REPLAY_EVENT,
+  startVideoDemoTour,
+  videoDemoStages,
+  type VideoDemoReplayEventDetail,
+  type VideoDemoPreset,
+} from "@/lib/video-demo";
+import {
+  presentationPresetLabel,
+  presentationVideoDemoDuration,
+} from "@/lib/video-presentation";
 
 const NAV_STEPS = [
   { key: "hypothesis", label: "Hypothesis", href: "/agents/hypothesis" },
@@ -39,6 +50,14 @@ const NAV_STEPS = [
   { key: "ml_models", label: "ML Models", href: "/agents/ml-models" },
   { key: "analysis", label: "Analysis", href: "/agents/analysis" },
 ];
+
+const WORKFLOW_STATUS_STEPS = [
+  { label: "Hypothesis", detail: "Evidence and Reasoning Council", icon: "bi-lightbulb-fill", automatic: false },
+  { label: "Experiment", detail: "Protocol and plate layout", icon: "bi-flask-fill", automatic: false },
+  { label: "Curve Fitting", detail: "Phase-resolved PL peaks", icon: "bi-graph-up-arrow", automatic: true },
+  { label: "ML Models", detail: "Uncertainty-ranked candidates", icon: "bi-cpu-fill", automatic: true },
+  { label: "Analysis", detail: "Evidence and results synthesis", icon: "bi-clipboard-data-fill", automatic: true },
+] as const;
 
 function downloadJson(filename: string, content: string) {
   const blob = new Blob([content], { type: "application/json" });
@@ -65,6 +84,9 @@ export function WorkflowPageClient() {
   const [autoMl, setAutoMl] = useState(false);
   const [autoAnalysis, setAutoAnalysis] = useState(false);
   const [demoAutoFit, setDemoAutoFit] = useState(true);
+  const [videoPreset, setVideoPreset] = useState<VideoDemoPreset>("115");
+  const [showVideoControls, setShowVideoControls] = useState(false);
+  const [presentationWorkflowIndex, setPresentationWorkflowIndex] = useState<number | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -84,6 +106,30 @@ export function WorkflowPageClient() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const syncTourState = () => {
+      if (root.dataset.polarisVideoTour !== "active") setPresentationWorkflowIndex(null);
+    };
+    const onReplay = (event: Event) => {
+      const detail = (event as CustomEvent<VideoDemoReplayEventDetail>).detail;
+      if (detail.stageLabel !== "Workflow") return;
+      if (detail.context === "Workflow Handoff") {
+        setPresentationWorkflowIndex(1);
+      } else if (detail.context === "Workflow Question") {
+        setPresentationWorkflowIndex(0);
+      }
+    };
+    syncTourState();
+    const observer = new MutationObserver(syncTourState);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-polaris-video-tour"] });
+    window.addEventListener(VIDEO_DEMO_REPLAY_EVENT, onReplay);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener(VIDEO_DEMO_REPLAY_EVENT, onReplay);
+    };
+  }, []);
 
   const availableToAdd = WORKFLOW_STEPS.filter(
     (s) => !steps.some((x) => x.name === s.name),
@@ -144,8 +190,49 @@ export function WorkflowPageClient() {
     router.push(href);
   }
 
+  async function prepareDemoResults(navigateToResult = false) {
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await runWorkflowDemo(token, { auto_fit: demoAutoFit });
+      setSuccess(`${res.message} Demo results are ready for the timed video tour.`);
+      await refresh();
+      if (navigateToResult && res.next_page) router.push(res.next_page);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Demo preparation failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function startPresentationTour() {
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await runWorkflowDemo(token, { auto_fit: false, precomputed: true });
+      if (videoPreset === "literature") {
+        await stopWorkflow(token);
+        await patchWorkflowSession(token, { workflow_index: 0, workflow_step: "hypothesis" });
+      }
+      await refresh();
+      startVideoDemoTour(videoPreset, showVideoControls);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Presentation checkpoints could not be loaded");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   const hasMlStep = steps.some((s) => s.name === "ML Models");
   const hasAnalysisStep = steps.some((s) => s.name === "Analysis Agent");
+  const displayedWorkflowIndex = Math.min(
+    WORKFLOW_STATUS_STEPS.length,
+    Math.max(0, presentationWorkflowIndex ?? session?.workflow_index ?? 0),
+  );
+  const displayedWorkflowActive =
+    presentationWorkflowIndex !== null || Boolean(session?.workflow_active);
 
   const runTab = (
     <div className="space-y-4">
@@ -153,6 +240,73 @@ export function WorkflowPageClient() {
       <p className="text-sm text-[var(--st-muted)]">
         Start an end-to-end workflow: Hypothesis → Experiment → Curve Fitting → ML Models → Analysis.
       </p>
+
+      <section data-video-demo-controls="true" className="rounded-lg border-2 border-[var(--st-primary)] bg-[var(--st-surface)] p-4 shadow-[var(--st-shadow-sm)]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--st-primary)]">
+              Video presentation mode
+            </p>
+            <h4 className="mt-1 text-lg font-semibold">Run a timed, hands-free POLARIS tour</h4>
+          </div>
+          <span className="rounded-full bg-[var(--st-nav-active-bg)] px-3 py-1 text-xs font-semibold text-[var(--st-nav-active-text)]">
+            Recording ready
+          </span>
+        </div>
+        <p className="mt-2 text-sm text-[var(--st-muted)]">
+          Load representative results before recording, then automatically visit each pipeline page at
+          voiceover-friendly intervals. Choose the complete platform story or focus on how targeted
+          literature evidence is returned to the Hypothesis Agent.
+        </p>
+
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <FormField label="Tour version">
+            <Select
+              value={videoPreset}
+              onChange={(e) => setVideoPreset(e.target.value as VideoDemoPreset)}
+              options={[
+                { value: "115", label: "3 minutes - complete research story (recommended)" },
+                { value: "literature", label: "2:06 - Literature to Hypothesis focus" },
+                { value: "90", label: "90 seconds - core research pipeline" },
+                { value: "60", label: "60 seconds - compact pipeline" },
+              ]}
+            />
+          </FormField>
+          <div className="flex items-end pb-2">
+            <Checkbox
+              label="Show rehearsal labels, timer, and controls"
+              checked={showVideoControls}
+              onChange={(e) => setShowVideoControls(e.target.checked)}
+            />
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2" aria-label="Video tour timeline">
+          {videoDemoStages(videoPreset).map((stage, index) => (
+            <span
+              key={`${index}-${stage.label}-${stage.href}`}
+              className="rounded-md border border-[var(--st-border)] bg-[var(--st-bg)] px-2.5 py-1.5 text-xs"
+            >
+              {index + 1}. {stage.label} - {presentationVideoDemoDuration(stage, videoPreset)}s
+            </span>
+          ))}
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="secondary" disabled={loading} onClick={() => void prepareDemoResults(false)}>
+            {loading ? "Preparing demo results..." : "Prepare demo results"}
+          </Button>
+          <Button
+            disabled={loading}
+            onClick={() => void startPresentationTour()}
+          >
+            {loading ? "Loading demonstration data..." : `Start ${presentationPresetLabel(videoPreset)} timed tour`}
+          </Button>
+        </div>
+        <p className="mt-3 text-xs text-[var(--st-muted)]">
+          Representative results load automatically when the tour starts. During the tour: Space pauses, arrow keys change pages, and Esc exits.
+        </p>
+      </section>
 
       <FormField label="Routing mode">
         <Select
@@ -184,7 +338,12 @@ export function WorkflowPageClient() {
               const res = await startWorkflow(token);
               setSuccess(res.message);
               await refresh();
-              if (res.next_page) router.push(res.next_page);
+              if (
+                res.next_page &&
+                document.documentElement.dataset.polarisVideoTour !== "active"
+              ) {
+                router.push(res.next_page);
+              }
             } catch (e) {
               setError(e instanceof Error ? e.message : "Start failed");
             } finally {
@@ -247,6 +406,67 @@ export function WorkflowPageClient() {
       ) : (
         <Alert variant="info">Start the workflow to begin with the Hypothesis agent.</Alert>
       )}
+
+      <section className="rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)] p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-[var(--st-text)]">Workflow status</p>
+            <p className="mt-0.5 text-xs text-[var(--st-muted)]">
+              Each completed output becomes structured context for the next configured agent.
+            </p>
+          </div>
+          <span className="rounded-full bg-[var(--st-success-bg)] px-3 py-1 text-[11px] font-semibold text-[var(--st-success-text)]">
+            {routingMode === "Manual" ? "Manual routing" : "Autonomous routing"}
+          </span>
+        </div>
+
+        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[var(--st-border)]">
+          <div
+            className="h-full rounded-full bg-[var(--st-primary)] transition-[width] duration-500 ease-out"
+            style={{ width: `${(displayedWorkflowIndex / WORKFLOW_STATUS_STEPS.length) * 100}%` }}
+          />
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {WORKFLOW_STATUS_STEPS.map((step, index) => {
+            const complete = index < displayedWorkflowIndex;
+            const running =
+              displayedWorkflowActive &&
+              displayedWorkflowIndex < WORKFLOW_STATUS_STEPS.length &&
+              index === displayedWorkflowIndex;
+            return (
+              <div
+                key={step.label}
+                className={`relative min-h-28 rounded-lg border p-3 transition-all duration-300 ${
+                  running
+                    ? "border-[var(--st-primary)] bg-[var(--st-primary-soft)] shadow-sm"
+                    : complete
+                      ? "border-emerald-300 bg-[var(--st-success-bg)]"
+                      : "border-[var(--st-border)] bg-[var(--st-bg)] opacity-65"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--st-surface-raised)] text-[var(--st-primary)]">
+                    <i className={`bi ${step.icon}`} aria-hidden="true" />
+                  </span>
+                  {complete ? (
+                    <i className="bi bi-check-circle-fill text-sm text-emerald-600" aria-label="Complete" />
+                  ) : running ? (
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--st-border)] border-t-[var(--st-primary)]" aria-label="Running" />
+                  ) : (
+                    <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--st-muted)]">Queued</span>
+                  )}
+                </div>
+                <p className="mt-3 text-xs font-semibold text-[var(--st-text)]">{step.label}</p>
+                <p className="mt-1 text-[10px] leading-4 text-[var(--st-muted)]">{step.detail}</p>
+                <p className="mt-2 text-[9px] font-semibold uppercase tracking-wide text-[var(--st-muted)]">
+                  {step.automatic ? "Automatic handoff" : "Human-guided"}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 
@@ -500,20 +720,7 @@ export function WorkflowPageClient() {
       />
       <Button
         disabled={loading}
-        onClick={async () => {
-          setLoading(true);
-          setError(null);
-          try {
-            const res = await runWorkflowDemo(token, { auto_fit: demoAutoFit });
-            setSuccess(res.message);
-            await refresh();
-            if (res.next_page) router.push(res.next_page);
-          } catch (e) {
-            setError(e instanceof Error ? e.message : "Demo failed");
-          } finally {
-            setLoading(false);
-          }
-        }}
+        onClick={() => void prepareDemoResults(true)}
       >
         {loading ? "Running demo…" : "Run demo workflow"}
       </Button>
@@ -546,7 +753,7 @@ export function WorkflowPageClient() {
         items={[
           { label: "Run workflow", content: runTab },
           { label: "Build workflow", content: buildTab },
-          { label: "Demo", content: demoTab },
+          { label: "Demo data", content: demoTab },
         ]}
       />
     </StreamlitPage>

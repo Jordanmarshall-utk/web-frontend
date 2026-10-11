@@ -1,4 +1,5 @@
 import { AppNav } from "@/components/AppNav";
+import { VideoDemoController } from "@/components/VideoDemoController";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
@@ -10,6 +11,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         Skip to main content
       </a>
       <AppNav />
+      <VideoDemoController />
       <div
         id="main-content"
         tabIndex={-1}

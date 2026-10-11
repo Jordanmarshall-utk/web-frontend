@@ -1,6 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import {
+  VIDEO_DEMO_PROMPTS,
+  VIDEO_DEMO_REPLAY_EVENT,
+  type VideoDemoReplayEventDetail,
+} from "@/lib/video-demo";
+
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -12,7 +18,7 @@ import {
   TextArea,
 } from "@/components/ui";
 import { AgentDocumentPanel } from "@/components/ui/AgentDocumentPanel";
-import { ApiError } from "@/lib/api-client";
+import { ApiError, type ReasoningPlan } from "@/lib/api-client";
 import { bubblesToChatMessages, type HypothesisBubble } from "@/lib/hypothesis-chat";
 import { streamHypothesisChat, type HypothesisStreamBody } from "@/lib/hypothesis-stream";
 import { useAccessToken } from "@/lib/use-access-token";
@@ -39,7 +45,138 @@ export function HypothesisPageClient() {
     pdfUrl?: string;
   } | null>(null);
   const [reasoningPolicy, setReasoningPolicy] = useState<string | null>(null);
+  const [reasoningPlan, setReasoningPlan] = useState<ReasoningPlan | null>(null);
+  const [submittedQuestion, setSubmittedQuestion] = useState("");
+  const [reportFeedback, setReportFeedback] = useState<"up" | "down" | null>(null);
+  const [feedbackNote, setFeedbackNote] = useState("");
+  const [feedbackStatus, setFeedbackStatus] = useState<string | null>(null);
+  const [feedbackSaving, setFeedbackSaving] = useState(false);
   const streamedKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const timers: number[] = [];
+    const prompt = VIDEO_DEMO_PROMPTS.Hypothesis ?? "";
+    const onReplay = (event: Event) => {
+      const detail = (event as CustomEvent<VideoDemoReplayEventDetail>).detail;
+      if (detail.stageLabel !== "Hypothesis") return;
+      const evidenceReturn = detail.context === "Evidence-Grounded Hypothesis";
+      if (detail.phase === "primary") {
+        setSubmittedQuestion(prompt);
+        setLoading(true);
+        setLoadingLabel(
+          evidenceReturn
+            ? "Reviewing the targeted literature evidence..."
+            : "Clarifying the research question...",
+        );
+        setError(null);
+        timers.push(
+          window.setTimeout(() => {
+            setQuestion("");
+            setMessages(
+              evidenceReturn
+                ? [
+                    { role: "user", text: "Targeted LiteratureAgent evidence packet returned" },
+                    {
+                      role: "assistant",
+                      title: "Source-grounded evidence received",
+                      text: "The packet links phase-resolved emission, inter-domain energy transfer, and FA-rich long-wavelength emission to ranked source records.",
+                    },
+                    {
+                      role: "assistant",
+                      title: "Evidence review",
+                      text: "The literature supports multiple composition-dependent phase features, but it does not justify treating the response as one universal linear wavelength shift.",
+                    },
+                  ]
+                : [
+                    { role: "user", text: prompt },
+                    {
+                      role: "assistant",
+                      title: "Clarified question",
+                      text: "Is PL phase emission measurably associated with composition when measurement conditions are held constant?",
+                    },
+                    {
+                      role: "assistant",
+                      title: "Socratic analysis",
+                      text: "Separate phase intensity changes from a continuous peak shift and retain composition, processing, and measurement controls.",
+                    },
+                  ],
+            );
+            setOptions(
+              evidenceReturn
+                ? [
+                    "PEA-rich character strengthens shorter-wavelength phase emission relative to the FA-rich feature",
+                    "The literature proves one continuous peak shift across every composition",
+                    "Composition can be evaluated without controlling processing or measurement conditions",
+                  ]
+                : [
+                    "PEA-rich character strengthens shorter-wavelength phase emission",
+                    "The dominant peak shifts continuously with composition",
+                    "Composition has no measurable effect on phase emission",
+                  ],
+            );
+            setStage("refine");
+            setLoading(false);
+          }, 900),
+        );
+        return;
+      }
+      if (detail.context === "Hypothesis Clarification") {
+        setLoading(true);
+        setLoadingLabel("Checking available evidence support...");
+        timers.push(
+          window.setTimeout(() => {
+            setOptions([]);
+            setStage("evidence_search");
+            setMessages((previous) => [
+              ...previous,
+              { role: "user", text: "1" },
+              {
+                role: "assistant",
+                title: "Targeted evidence required",
+                text: "The local context is not sufficient to finalize this claim. Sending the clarified question and its evidence requirements to LiteratureAgent.",
+              },
+            ]);
+            setLoading(false);
+          }, 1000),
+        );
+        return;
+      }
+      setLoading(true);
+      setLoadingLabel("Synthesizing an evidence-grounded hypothesis...");
+      timers.push(
+        window.setTimeout(() => {
+          const markdown = `# Evidence-grounded hypothesis
+
+Increasing PEA-rich, lower-dimensional character should strengthen shorter-wavelength phase emission near 619, 574, and 522 nm relative to the long-wavelength FAPbI3 feature near 815 nm. The dominant peak may switch between phases rather than shift linearly.
+
+## Literature boundary
+
+The source packet supports phase-resolved emission and energy-transfer mechanisms. The exact composition-response relationship remains a testable POLARIS hypothesis rather than a literature-established universal calibration.
+
+## Variables
+
+- **Independent variable:** PEA2PbI4/FAPbI3 composition ratio
+- **Observable:** Phase-resolved PL peak intensities
+- **Falsifier:** No reproducible redistribution among phase peaks under controlled measurement conditions`;
+          setQuestion("");
+          setOptions([]);
+          setStage("complete");
+          setDocument({ markdown });
+          setMessages((previous) => [
+            ...previous,
+            { role: "user", text: "1" },
+            { role: "assistant", title: "Evidence-grounded hypothesis", markdown },
+          ]);
+          setLoading(false);
+        }, 1000),
+      );
+    };
+    window.addEventListener(VIDEO_DEMO_REPLAY_EVENT, onReplay);
+    return () => {
+      window.removeEventListener(VIDEO_DEMO_REPLAY_EVENT, onReplay);
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, []);
 
   function appendBubbles(bubbles: HypothesisBubble[] | undefined, userText?: string) {
     const newMsgs = bubblesToChatMessages(bubbles, userText);
@@ -73,6 +210,7 @@ export function HypothesisPageClient() {
         onProgress: (ev) => {
           if (ev.label) setLoadingLabel(ev.label);
           if (ev.reasoning_policy) setReasoningPolicy(ev.reasoning_policy);
+          if (ev.reasoning_plan) setReasoningPlan(ev.reasoning_plan);
           appendProgressBubbles(ev.messages);
         },
         onComplete: (res) => {
@@ -82,12 +220,16 @@ export function HypothesisPageClient() {
           }
           setStage(res.stage);
           setOptions(res.options ?? []);
+          if (res.reasoning_plan) setReasoningPlan(res.reasoning_plan);
           if (res.document_markdown) {
             setDocument({
               markdown: res.document_markdown,
               documentId: res.document_id ?? undefined,
               pdfUrl: res.pdf_url ?? undefined,
             });
+            setReportFeedback(null);
+            setFeedbackNote("");
+            setFeedbackStatus(null);
           }
           const bubbles = (res.messages ?? []) as HypothesisBubble[];
           appendProgressBubbles(bubbles);
@@ -137,6 +279,7 @@ export function HypothesisPageClient() {
 
   function onSubmitQuestion() {
     if (!question.trim() || loading) return;
+    setSubmittedQuestion(question.trim());
     void runChat(
       { action: "submit_question", question: question.trim(), reasoning_policy: "auto" },
       question.trim(),
@@ -159,7 +302,76 @@ export function HypothesisPageClient() {
     setStage("initial");
     setError(null);
     setDocument(null);
+    setReasoningPlan(null);
+    setSubmittedQuestion("");
+    setReportFeedback(null);
+    setFeedbackNote("");
+    setFeedbackStatus(null);
     void runChat({ action: "reset" });
+  }
+
+  async function recordReportFeedback(
+    rating: "up" | "down",
+    reason = "explicit_rating",
+  ): Promise<boolean> {
+    if (!document || feedbackSaving) return false;
+    setFeedbackSaving(true);
+    setFeedbackStatus(null);
+    try {
+      const response = await fetch("/api/hypothesis-feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rating,
+          reason,
+          note: feedbackNote.trim(),
+          question: submittedQuestion,
+          report_markdown: document.markdown,
+          document_id: document.documentId,
+          reasoning_plan: reasoningPlan,
+          conversation: messages,
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`Feedback could not be saved (${response.status})`);
+      }
+      setReportFeedback(rating);
+      setFeedbackStatus(
+        rating === "up"
+          ? "Marked useful and saved for evaluation."
+          : "Marked incorrect and saved for evaluation.",
+      );
+      return true;
+    } catch (e) {
+      setFeedbackStatus(e instanceof Error ? e.message : "Feedback could not be saved.");
+      return false;
+    } finally {
+      setFeedbackSaving(false);
+    }
+  }
+
+  async function onRedoHypothesis() {
+    if (!document || !submittedQuestion || loading || feedbackSaving) return;
+    if (reportFeedback !== "down") {
+      await recordReportFeedback("down", "alternative_requested");
+    }
+
+    const retryQuestion = `${submittedQuestion}\n\nRetry requirement: A prior report was rejected as scientifically incorrect. Produce a materially different hypothesis. Novel compounds, variables, and mechanisms are allowed and encouraged when scientifically useful. Clearly define any proposed chemical identity or structural assumptions, label unsupported ideas as novel proposals, separate direct evidence from analogy and inference, and do not claim improved performance unless performance is measured.`;
+
+    setMessages([]);
+    setOptions([]);
+    setStage("initial");
+    setError(null);
+    setDocument(null);
+    setReasoningPlan(null);
+    setReportFeedback(null);
+    setFeedbackStatus(null);
+
+    await runChat({ action: "reset" });
+    await runChat(
+      { action: "submit_question", question: retryQuestion, reasoning_policy: "auto" },
+      submittedQuestion,
+    );
   }
 
   const router = useRouter();
@@ -279,12 +491,60 @@ export function HypothesisPageClient() {
 
   // ── Document tab ──
   const documentSlot = document ? (
-    <AgentDocumentPanel
-      title="Hypothesis report"
-      markdown={document.markdown}
-      documentId={document.documentId}
-      pdfUrl={document.pdfUrl}
-    />
+    <div className="flex flex-col gap-4">
+      <AgentDocumentPanel
+        title="Hypothesis report"
+        markdown={document.markdown}
+        documentId={document.documentId}
+        pdfUrl={document.pdfUrl}
+      />
+      <section className="rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)] p-4">
+        <h3 className="text-sm font-semibold text-[var(--st-text)]">Rate this hypothesis report</h3>
+        <p className="mt-1 text-xs text-[var(--st-muted)]">
+          Ratings are saved locally as evaluation examples for future tuning; they do not retrain
+          the model immediately.
+        </p>
+        <div className="mt-3">
+          <TextArea
+            value={feedbackNote}
+            onChange={(e) => setFeedbackNote(e.target.value)}
+            placeholder="Optional: note what was scientifically useful or incorrect"
+            rows={2}
+            disabled={feedbackSaving || loading}
+          />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            variant={reportFeedback === "up" ? undefined : "secondary"}
+            onClick={() => void recordReportFeedback("up")}
+            disabled={feedbackSaving || loading}
+            aria-pressed={reportFeedback === "up"}
+          >
+            <i className="bi bi-hand-thumbs-up" aria-hidden="true" /> Useful
+          </Button>
+          <Button
+            variant={reportFeedback === "down" ? undefined : "secondary"}
+            onClick={() => void recordReportFeedback("down")}
+            disabled={feedbackSaving || loading}
+            aria-pressed={reportFeedback === "down"}
+          >
+            <i className="bi bi-hand-thumbs-down" aria-hidden="true" /> Incorrect
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => void onRedoHypothesis()}
+            disabled={feedbackSaving || loading || !submittedQuestion}
+          >
+            <i className="bi bi-arrow-repeat" aria-hidden="true" /> Try a different hypothesis
+          </Button>
+        </div>
+        {feedbackStatus ? (
+          <p className="mt-2 text-xs text-[var(--st-muted)]" role="status">
+            {feedbackStatus}
+          </p>
+        ) : null}
+      </section>
+    </div>
   ) : (
     <p className="text-sm text-[var(--st-muted)]">
       Your hypothesis will appear here as the agent works…
@@ -308,6 +568,30 @@ export function HypothesisPageClient() {
           </p>
         </div>
       )}
+      {reasoningPlan ? (
+        <div className="rounded-lg border border-[var(--st-border)] p-3">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--st-muted)]">
+            Reasoning Council
+          </span>
+          <p className="mt-1 text-[var(--st-text)]">
+            {reasoningPlan.primary_school}
+            {reasoningPlan.supporting_schools.length
+              ? ` + ${reasoningPlan.supporting_schools.join(", ")}`
+              : ""}
+          </p>
+          <p className="mt-1 text-xs text-[var(--st-muted)]">
+            {Math.round(reasoningPlan.confidence * 100)}% confidence - {reasoningPlan.mode}
+          </p>
+          <p className="mt-2 text-xs text-[var(--st-text)]">{reasoningPlan.rationale}</p>
+          {Object.entries(reasoningPlan.assignments).length ? (
+            <ul className="mt-2 list-disc pl-4 text-xs">
+              {Object.entries(reasoningPlan.assignments).map(([school, assignment]) => (
+                <li key={school}>{school}: {assignment}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       {question && (
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--st-muted)]">Current question</span>

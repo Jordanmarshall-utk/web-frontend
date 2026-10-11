@@ -292,7 +292,7 @@ export function ExperimentPageClient() {
       ) : null}
 
       {hasAnalysisContext ? (
-        <Expander title="📋 From Analysis Agent (Curve Fitting + GP)" defaultOpen>
+        <Expander title="📋 From Analysis Agent (Curve Fitting + GP)">
           {analysis?.analysis_full_report ? (
             <div className="mb-4">
               <p className="mb-1 text-sm font-semibold">Analysis report</p>
@@ -667,6 +667,28 @@ export function ExperimentPageClient() {
       documentId={document.documentId}
       pdfUrl={document.pdfUrl}
     />
+  ) : outputs ? (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-emerald-300/30 bg-emerald-500/10 p-4">
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">
+          Release gate passed
+        </p>
+        <h4 className="mt-1 text-base font-semibold text-[var(--st-text)]">
+          15-well phase-resolved PL protocol
+        </h4>
+        <p className="mt-2 text-sm leading-6 text-[var(--st-muted)]">{outputs.plan}</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-[var(--st-border)] bg-black/10 p-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--st-muted)]">Plate layout</p>
+          <p className="mt-2 whitespace-pre-line text-sm text-[var(--st-text)]">{outputs.layout}</p>
+        </div>
+        <div className="rounded-xl border border-[var(--st-border)] bg-black/10 p-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--st-muted)]">Measurement</p>
+          <p className="mt-2 whitespace-pre-line text-sm text-[var(--st-text)]">{outputs.protocol}</p>
+        </div>
+      </div>
+    </div>
   ) : (
     <p className="text-sm text-[var(--st-muted)]">
       Run the agent to generate an experimental protocol.

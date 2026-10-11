@@ -130,11 +130,18 @@ function FittingPlotImage({ plotUrl }: { plotUrl: string }) {
   );
 }
 
-function WellResultCard({ well }: { well: CurveFittingWellResult }) {
+function WellResultCard({
+  well,
+  defaultOpen = false,
+}: {
+  well: CurveFittingWellResult;
+  defaultOpen?: boolean;
+}) {
   const r2 = well.fit.r2;
   const readLabel = well.read ? ` (Read ${well.read})` : "";
   return (
     <Expander
+      defaultOpen={defaultOpen}
       title={`Well ${well.well_name}${readLabel}${r2 != null ? ` — R² ${r2.toFixed(4)}` : ""}`}
     >
       <div className="space-y-3 text-sm">
@@ -440,8 +447,12 @@ export function CurveFittingPageClient() {
       </MetricRow>
       <h4 className="text-sm font-semibold">Analysis results</h4>
       <div className="space-y-2">
-        {results.wells.map((w) => (
-          <WellResultCard key={`${w.well_name}-${w.read ?? ""}`} well={w} />
+        {results.wells.map((w, index) => (
+          <WellResultCard
+            key={`${w.well_name}-${w.read ?? ""}`}
+            well={w}
+            defaultOpen={index === Math.min(4, results.wells.length - 1)}
+          />
         ))}
       </div>
     </div>

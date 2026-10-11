@@ -77,7 +77,7 @@ export function AgentShell({
       <div className="flex flex-1 overflow-hidden">
         {/* Chat pane */}
         <div className="flex flex-1 flex-col overflow-hidden border-r border-[var(--st-border)]">
-          <div className="flex-1 overflow-y-auto p-4">
+          <div data-video-scroll="chat" className="flex-1 overflow-y-auto p-4">
             {chatContent}
           </div>
           <div className="shrink-0 border-t border-[var(--st-border)] p-3">
@@ -115,6 +115,7 @@ export function AgentShell({
           <div
             role="tabpanel"
             aria-label={activeTab}
+            data-video-scroll="output"
             className="flex-1 overflow-y-auto p-4"
           >
             {activeTab === "Document" && documentContent}

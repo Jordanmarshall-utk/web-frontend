@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { VideoDemoRuntimeEffects } from "@/components/VideoDemoRuntimeEffects";
 import "./globals.css";
 import "bootstrap-icons/font/bootstrap-icons.min.css";
 
@@ -32,7 +33,10 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-[var(--st-main)] text-[var(--st-text)]">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          {children}
+          <VideoDemoRuntimeEffects />
+        </ThemeProvider>
       </body>
     </html>
   );
