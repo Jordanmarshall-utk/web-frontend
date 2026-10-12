@@ -1,5 +1,6 @@
 import { AppNav } from "@/components/AppNav";
 import { VideoDemoController } from "@/components/VideoDemoController";
+import { FeedbackWidget } from "@/components/FeedbackWidget";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
@@ -19,6 +20,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {children}
       </div>
+      <FeedbackWidget />
     </div>
   );
 }
